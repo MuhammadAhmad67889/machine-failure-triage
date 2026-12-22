@@ -3,6 +3,8 @@
 Rank machine runs by failure risk, so a fixed inspection budget
 catches as many real failures as possible.
 
+Live: https://machine-failure-triage.vercel.app
+
 Data: AI4I 2020 Predictive Maintenance Dataset (UCI, CC BY 4.0),
 10,000 synthetic rows. Synthetic, always labelled as such — this
 says nothing about a real factory.
@@ -79,8 +81,7 @@ Download `ai4i2020.csv` from UCI into this folder, then:
     python3 triage.py
     python3 -m unittest
 
-Zero dependencies, Python standard library only. Next: deploy
-the web page and check it on a phone.
+Zero dependencies, Python standard library only.
 
 ## The logic, plainly
 
