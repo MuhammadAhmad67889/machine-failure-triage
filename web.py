@@ -23,6 +23,8 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from triage import FORBIDDEN_COLUMNS, add_interactions, row_to_features
 
+import saas
+
 MAX_BODY_BYTES = 1024 * 1024
 MAX_BATCH_ROWS = 2000
 MAX_TABLE_ROWS = 50
@@ -63,6 +65,8 @@ SECURITY_HEADERS = [
     ("X-Frame-Options", "DENY"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
     ("Server", "Machine-Failure Triage"),
 ]
 
@@ -364,7 +368,13 @@ def error_card(message):
             f'<p class="error">{esc(message)}</p></section>')
 
 
-def dispatch(method, path, form):
+def dispatch(method, path, form, environ=None, raw_body=b""):
+    # SaaS routes first; the original public scorer stays at /score
+    # and /batch so old links keep working.
+    if path not in ("/score", "/batch", "/healthz"):
+        result = saas.handle(method, path, form, environ or {}, raw_body)
+        if result is not None:
+            return result
     if method == "GET" and path == "/healthz":
         return 200, '{"status":"ok"}'
     if method == "GET" and path == "/":
@@ -387,10 +397,42 @@ def dispatch(method, path, form):
     return 404, page(error_card("Not found."))
 
 
+def parse_multipart(raw, content_type):
+    """Small multipart reader for the CSV upload form.
+
+    Only text fields and one .csv file are expected; the file content
+    lands in the csv field so import has one code path. Anything
+    oversized was already rejected by the body cap.
+    """
+    boundary = content_type.split("boundary=", 1)[-1].strip().strip('"')
+    form = {}
+    if not boundary:
+        return form
+    for part in raw.split(("--" + boundary).encode()):
+        if b"\r\n\r\n" not in part:
+            continue
+        head, value = part.split(b"\r\n\r\n", 1)
+        value = value.rstrip(b"\r\n-")
+        name = ""
+        for token in head.decode("utf-8", "replace").split(";"):
+            token = token.strip()
+            if token.startswith('name="'):
+                name = token[6:-1]
+        if not name:
+            continue
+        if name == "file":
+            if value.strip():
+                form["csv"] = [value.decode("utf-8", "replace")]
+        else:
+            form[name] = [value.decode("utf-8", "replace")]
+    return form
+
+
 def application(environ, start_response):
     method = (environ.get("REQUEST_METHOD") or "GET").upper()
     path = environ.get("PATH_INFO") or "/"
     form = {}
+    raw_bytes = b""
     if method == "POST":
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
@@ -399,20 +441,34 @@ def application(environ, start_response):
         if length > MAX_BODY_BYTES:
             status, text = 413, page(error_card("That upload is too large."))
             return respond(start_response, status, text)
-        raw = environ["wsgi.input"].read(length).decode("utf-8", "replace")
-        form = parse_qs(raw)
-    status, text = dispatch(method, path, form)
-    return respond(start_response, status, text)
+        raw_bytes = environ["wsgi.input"].read(length)
+        content_type = environ.get("CONTENT_TYPE", "")
+        if content_type.startswith("multipart/form-data"):
+            form = parse_multipart(raw_bytes, content_type)
+        elif content_type.startswith("application/json"):
+            form = {}
+        else:
+            form = parse_qs(raw_bytes.decode("utf-8", "replace"))
+    result = dispatch(method, path, form, environ, raw_bytes if method == "POST" else b"")
+    if len(result) == 2:
+        status, text = result
+        return respond(start_response, status, text)
+    status, text, headers, content_type = result
+    return respond(start_response, status, text, headers, content_type)
 
 
-def respond(start_response, status, text):
+def respond(start_response, status, text, extra_headers=None,
+            content_type="text/html; charset=utf-8"):
     body = text.encode("utf-8")
-    headers = SECURITY_HEADERS + [
-        ("Content-Type", "text/html; charset=utf-8"),
+    headers = SECURITY_HEADERS + list(extra_headers or []) + [
+        ("Content-Type", content_type),
         ("Cache-Control", "no-store"),
         ("Content-Length", str(len(body))),
     ]
-    start_response(f"{status} {'OK' if status == 200 else 'Error'}", headers)
+    reasons = {200: "OK", 303: "See Other", 400: "Bad Request",
+               401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
+               413: "Payload Too Large", 429: "Too Many Requests"}
+    start_response(f"{status} {reasons.get(status, 'Error')}", headers)
     return [body]
 
 

@@ -47,10 +47,10 @@ class BatchTests(unittest.TestCase):
 
 class PageTests(unittest.TestCase):
     def test_home_page_labels_data_synthetic(self):
-        status, text = dispatch("GET", "/", {})
+        status, text, _, _ = dispatch("GET", "/", {})
         self.assertEqual(status, 200)
         self.assertIn("synthetic", text)
-        self.assertIn("not a", text)  # not a calibrated probability
+        self.assertIn("not calibrated probabilities", text)
 
     def test_bad_score_post_is_400(self):
         status, _ = dispatch("POST", "/score", {"type": ["X"]})
