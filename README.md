@@ -1,9 +1,12 @@
 # Machine-Failure Triage
 
 Rank machine runs by failure risk, so a fixed inspection budget
-catches as many real failures as possible.
+catches as many real failures as possible. Workspaces queue their
+riskiest runs and turn them into inspection work orders.
 
-Live: https://machine-failure-triage.vercel.app
+Live demo: https://machine-failure-triage.vercel.app
+Demo login: admin@demo.local / demo1234 (operator@ and viewer@
+demo.local show the other roles). Seeded data is synthetic.
 
 Data: AI4I 2020 Predictive Maintenance Dataset (UCI, CC BY 4.0),
 10,000 synthetic rows. Synthetic, always labelled as such — this
@@ -62,17 +65,35 @@ can carry more than one mode, so these counts overlap:
 - No mode set: 0/3 — the label disagreement above, still unexplained
   by the process inputs.
 
-## Web page (added 2026-12-21)
+## The product
 
     python3 web.py   # then open http://127.0.0.1:8000
 
-Score one run, or paste a batch of runs and get them ranked for
-inspection. The page carries weights trained on all 10,000 AI4I
-rows, so it needs no dataset file; the evaluation above still
-comes from the held-out split. The score ranks runs — it is not a
-calibrated probability, and the page says so. Failure-mode
-columns in a pasted batch are ignored, never scored. Nothing is
-stored.
+- Landing, pricing and evaluation pages. Pricing limits are
+  enforced by the server; checkout is paused, no payment is taken.
+- Sign up for a workspace, or use the demo. Roles: admin (members,
+  API keys), operator (machines, imports, work orders), viewer
+  (read-only). Every query is scoped to the workspace, and a test
+  checks one workspace cannot touch another's runs.
+- Import runs by CSV paste or file upload, or through the API.
+  Runs are scored on arrival and queued riskiest first.
+- Work orders track inspection status and outcome; history keeps
+  an audit trail per workspace.
+- API: `POST /api/v1/score`, `POST /api/v1/runs` and
+  `GET /api/v1/queue` with an `X-API-Key` header per workspace.
+  Demo key: `mft_demo_key_for_local_evaluation_only`.
+
+The scorer carries weights trained on all 10,000 AI4I rows, so it
+needs no dataset file; the evaluation above still comes from the
+held-out split. The score ranks runs — it is not a calibrated
+probability, and the pages say so. Failure-mode columns in a batch
+are ignored, never scored.
+
+Storage is SQLite (`store.py`). On Vercel's free tier the file
+lives in /tmp and resets, so the hosted copy is a demo with seeded
+synthetic data. A real deployment needs managed Postgres, a set
+`SESSION_SECRET`-style secret story, backups and monitoring —
+none of that is claimed here. There are no customers yet.
 
 ## Run it
 
