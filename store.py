@@ -10,7 +10,9 @@ between cold starts. That is fine for a labelled demo; a paying
 deployment needs managed Postgres. Set TRIAGE_DB to choose the file.
 """
 
+import base64
 import hashlib
+import json
 import hmac
 import os
 import secrets
@@ -365,3 +367,49 @@ def seed_demo(conn, score_fn, band_fn):
     audit(conn, workspace_id, "seed", "demo.seeded",
           "Synthetic demo workspace, not a customer")
     conn.commit()
+
+
+def _session_secret():
+    # Demo fallback only: a real deployment must set SESSION_SECRET,
+    # otherwise anyone who read this code could forge a session for
+    # the public demo accounts.
+    return os.environ.get("SESSION_SECRET", "demo-only-change-me").encode()
+
+
+def make_session_token(user_id):
+    """Signed, stateless session: serverless instances do not share
+    a filesystem, so a session row in SQLite would vanish between
+    requests on the hosted demo."""
+    payload = {"uid": user_id, "csrf": secrets.token_urlsafe(24),
+               "exp": int(time.time()) + 7 * 24 * 3600}
+    body = base64.urlsafe_b64encode(
+        json.dumps(payload).encode()).decode().rstrip("=")
+    signature = hmac.new(_session_secret(), body.encode(),
+                         hashlib.sha256).hexdigest()
+    return f"{body}.{signature}", payload["csrf"]
+
+
+def read_session_token(conn, token):
+    if not token or "." not in token:
+        return None
+    body, signature = token.rsplit(".", 1)
+    expected = hmac.new(_session_secret(), body.encode(),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        return None
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(
+            body + "=" * (-len(body) % 4)))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if payload.get("exp", 0) < time.time():
+        return None
+    row = conn.execute(
+        "SELECT u.*, w.name AS workspace_name, w.plan AS plan"
+        " FROM users u JOIN workspaces w ON w.id = u.workspace_id"
+        " WHERE u.id = ?", (payload.get("uid"),)).fetchone()
+    if row is None:
+        return None
+    user = dict(row)
+    user["csrf"] = payload.get("csrf", "")
+    return user

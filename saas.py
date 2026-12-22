@@ -446,7 +446,7 @@ def handle(method, path, form, environ, raw_body=b""):
         store.seed_demo(conn, web.score_run, web.band_for)
         cookies = SimpleCookie(environ.get("HTTP_COOKIE", ""))
         token = cookies["triage_session"].value if "triage_session" in cookies else ""
-        user = store.session_user(conn, token)
+        user = store.read_session_token(conn, token)
         secure = environ.get("HTTP_X_FORWARDED_PROTO") == "https"
         ip = environ.get("REMOTE_ADDR", "unknown")
 
@@ -474,7 +474,7 @@ def handle(method, path, form, environ, raw_body=b""):
             return 200, signup_page(), [], "text/html; charset=utf-8"
         if method == "GET" and path == "/demo":
             demo = store.find_user(conn, "admin@demo.local")
-            token, _ = store.start_session(conn, demo["id"])
+            token, _ = store.make_session_token(demo["id"])
             return redirect("/app", session_cookie(token, secure))
 
         if method == "POST" and path in ("/login", "/signup"):
@@ -503,12 +503,12 @@ def handle(method, path, form, environ, raw_body=b""):
                     return 401, login_page("Email or password is wrong."), \
                         [], "text/html; charset=utf-8"
                 user_id = found["id"]
-            token, _ = store.start_session(conn, user_id)
+            token, _ = store.make_session_token(user_id)
             return redirect("/app", session_cookie(token, secure))
 
         if method == "POST" and path == "/logout":
-            if user and csrf_ok():
-                store.end_session(conn, token)
+            # Stateless token: clearing the cookie ends the session
+            # in this browser; the token itself expires in 7 days.
             return redirect("/", "triage_session=; HttpOnly; SameSite=Lax; "
                                  "Path=/; Max-Age=0")
 

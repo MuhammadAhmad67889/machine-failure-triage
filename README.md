@@ -92,7 +92,7 @@ are ignored, never scored.
 Storage is SQLite (`store.py`). On Vercel's free tier the file
 lives in /tmp and resets, so the hosted copy is a demo with seeded
 synthetic data. A real deployment needs managed Postgres, a set
-`SESSION_SECRET`-style secret story, backups and monitoring —
+a real `SESSION_SECRET`, backups and monitoring —
 none of that is claimed here. There are no customers yet.
 
 ## Run it

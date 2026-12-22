@@ -43,7 +43,7 @@ def login(email, password=store.DEMO_PASSWORD):
 def csrf_of(cookie):
     conn = store.connect()
     token = cookie.split("=", 1)[1]
-    user = store.session_user(conn, token)
+    user = store.read_session_token(conn, token)
     conn.close()
     return user["csrf"]
 
