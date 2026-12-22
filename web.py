@@ -365,6 +365,8 @@ def error_card(message):
 
 
 def dispatch(method, path, form):
+    if method == "GET" and path == "/healthz":
+        return 200, '{"status":"ok"}'
     if method == "GET" and path == "/":
         return 200, page(forms())
     if method == "POST" and path == "/score":
