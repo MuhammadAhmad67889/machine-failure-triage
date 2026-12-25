@@ -170,6 +170,32 @@ class SaasTest(unittest.TestCase):
             store.DEMO_PASSWORD, user["password_hash"]))
         conn.close()
 
+    def test_production_without_secret_fails_closed(self):
+        conn = store.connect()
+        user = store.find_user(conn, "admin@demo.local")
+        token, _ = store.make_session_token(user["id"])
+        old = {k: os.environ.get(k)
+               for k in ("VERCEL_ENV", "SESSION_SECRET")}
+        try:
+            os.environ["VERCEL_ENV"] = "production"
+            os.environ.pop("SESSION_SECRET", None)
+            # A token signed with the old public default is rejected,
+            # and no new session can be issued.
+            self.assertIsNone(store.read_session_token(conn, token))
+            with self.assertRaises(RuntimeError):
+                store.make_session_token(user["id"])
+            os.environ["SESSION_SECRET"] = "x" * 64
+            real_token, _ = store.make_session_token(user["id"])
+            self.assertIsNotNone(
+                store.read_session_token(conn, real_token))
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            conn.close()
+
     def test_old_public_scorer_still_works(self):
         status, _, text = call(
             "POST", "/score",

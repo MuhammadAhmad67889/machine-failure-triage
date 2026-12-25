@@ -369,11 +369,25 @@ def seed_demo(conn, score_fn, band_fn):
     conn.commit()
 
 
+DEMO_SESSION_SECRET = "demo-only-change-me"
+
+
+def _is_production():
+    return (os.environ.get("VERCEL_ENV") == "production"
+            or os.environ.get("APP_ENV") == "production")
+
+
 def _session_secret():
-    # Demo fallback only: a real deployment must set SESSION_SECRET,
-    # otherwise anyone who read this code could forge a session for
-    # the public demo accounts.
-    return os.environ.get("SESSION_SECRET", "demo-only-change-me").encode()
+    secret = os.environ.get("SESSION_SECRET", "")
+    if _is_production():
+        # Fail closed: with no real secret, anyone who read this code
+        # could forge a session for the public demo accounts.
+        if len(secret) < 32 or secret == DEMO_SESSION_SECRET:
+            raise RuntimeError(
+                "SESSION_SECRET must be set to a random value of at "
+                "least 32 characters in production")
+        return secret.encode()
+    return (secret or DEMO_SESSION_SECRET).encode()
 
 
 def make_session_token(user_id):
@@ -393,7 +407,11 @@ def read_session_token(conn, token):
     if not token or "." not in token:
         return None
     body, signature = token.rsplit(".", 1)
-    expected = hmac.new(_session_secret(), body.encode(),
+    try:
+        secret = _session_secret()
+    except RuntimeError:
+        return None
+    expected = hmac.new(secret, body.encode(),
                         hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
         return None
