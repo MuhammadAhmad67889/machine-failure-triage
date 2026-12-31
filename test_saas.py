@@ -65,6 +65,24 @@ class SaasTest(unittest.TestCase):
         self.assertEqual(status, 303)
         self.assertEqual(headers["Location"], "/app")
 
+    def test_head_matches_get_without_body(self):
+        for path in ("/", "/pricing", "/evaluation", "/login",
+                     "/signup", "/healthz"):
+            get_status, get_headers, text = call("GET", path)
+            head_status, head_headers, head_text = call("HEAD", path)
+            self.assertEqual(head_status, get_status, path)
+            self.assertEqual(head_status, 200, path)
+            self.assertEqual(head_text, "", path)
+            self.assertEqual(head_headers["Content-Length"],
+                             str(len(text.encode())), path)
+            self.assertEqual(head_headers["Content-Type"],
+                             get_headers["Content-Type"], path)
+        # /demo signs you in, so HEAD must not trigger it.
+        status, headers, text = call("HEAD", "/demo")
+        self.assertEqual(status, 404)
+        self.assertEqual(text, "")
+        self.assertNotIn("Set-Cookie", headers)
+
     def test_dashboard_requires_login(self):
         status, headers, _ = call("GET", "/app")
         self.assertEqual(status, 303)

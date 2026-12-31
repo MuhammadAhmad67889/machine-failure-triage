@@ -428,9 +428,19 @@ def parse_multipart(raw, content_type):
     return form
 
 
+# HEAD mirrors GET on the public read-only pages, so uptime
+# checkers get the same status and headers with no body. Routes
+# with side effects (/demo signs you in) stay GET-only.
+HEAD_PATHS = {"/", "/pricing", "/evaluation", "/login", "/signup",
+              "/healthz"}
+
+
 def application(environ, start_response):
     method = (environ.get("REQUEST_METHOD") or "GET").upper()
     path = environ.get("PATH_INFO") or "/"
+    head_only = method == "HEAD"
+    if head_only and path in HEAD_PATHS:
+        method = "GET"
     form = {}
     raw_bytes = b""
     if method == "POST":
@@ -452,13 +462,14 @@ def application(environ, start_response):
     result = dispatch(method, path, form, environ, raw_bytes if method == "POST" else b"")
     if len(result) == 2:
         status, text = result
-        return respond(start_response, status, text)
+        return respond(start_response, status, text, head_only=head_only)
     status, text, headers, content_type = result
-    return respond(start_response, status, text, headers, content_type)
+    return respond(start_response, status, text, headers, content_type,
+                   head_only=head_only)
 
 
 def respond(start_response, status, text, extra_headers=None,
-            content_type="text/html; charset=utf-8"):
+            content_type="text/html; charset=utf-8", head_only=False):
     body = text.encode("utf-8")
     headers = SECURITY_HEADERS + list(extra_headers or []) + [
         ("Content-Type", content_type),
@@ -469,7 +480,8 @@ def respond(start_response, status, text, extra_headers=None,
                401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
                413: "Payload Too Large", 429: "Too Many Requests"}
     start_response(f"{status} {reasons.get(status, 'Error')}", headers)
-    return [body]
+    # HEAD keeps the GET Content-Length but sends no body.
+    return [b""] if head_only else [body]
 
 
 class Handler(WSGIRequestHandler):
